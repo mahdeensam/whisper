@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Whisper — Audio Transcriber</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300;9..144,400;9..144,600;9..144,800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #f4f1ea;
+    --ink: #1a1a1a;
+    --ink-soft: #5a5a5a;
+    --line: #1a1a1a;
+    --accent: #d4451c;
+    --paper: #fbf8f1;
+    --hairline: rgba(26, 26, 26, 0.12);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: 'Fraunces', Georgia, serif;
+    font-weight: 400;
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    background-image: radial-gradient(circle at 1px 1px, rgba(26,26,26,0.06) 1px, transparent 0);
+    background-size: 24px 24px;
+  }
+
+  .wrap { max-width: 880px; margin: 0 auto; padding: 60px 32px 80px; }
+
+  header {
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 28px;
+    margin-bottom: 40px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 24px;
+    flex-wrap: wrap;
+  }
+
+  h1 {
+    font-weight: 800;
+    font-size: clamp(48px, 8vw, 88px);
+    line-height: 0.9;
+    letter-spacing: -0.03em;
+    font-variation-settings: "opsz" 144;
+  }
+
+  h1 em { font-style: italic; font-weight: 300; color: var(--accent); }
+
+  .meta {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.15em;
+    color: var(--ink-soft);
+    text-align: right;
+  }
+  .meta span { display: block; }
+  .meta .dot {
+    display: inline-block;
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    margin-right: 6px;
+    animation: pulse 2s ease-in-out infinite;
+  }
+  @keyframes pulse { 50% { opacity: 0.3; } }
+
+  /* DROP ZONE */
+  .drop {
+    display: block;
+    background: var(--paper);
+    border: 2px dashed var(--line);
+    padding: 56px 32px;
+    margin-bottom: 24px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    box-shadow: 6px 6px 0 var(--line);
+  }
+  .drop:hover {
+    background: var(--bg);
+    transform: translate(-2px, -2px);
+    box-shadow: 8px 8px 0 var(--line);
+  }
+  .drop.dragover {
+    background: var(--ink);
+    border-color: var(--accent);
+    border-style: solid;
+    transform: translate(-2px, -2px);
+    box-shadow: 8px 8px 0 var(--accent);
+  }
+  .drop.dragover .drop-title,
+  .drop.dragover .drop-sub { color: var(--paper); }
+  .drop.dragover .drop-icon path { stroke: var(--accent); }
+  .drop.has-file { background: var(--bg); border-style: solid; }
+
+  .drop-icon { width: 48px; height: 48px; margin: 0 auto 16px; transition: transform 0.3s ease; }
+  .drop:hover .drop-icon { transform: translateY(-4px); }
+  .drop-icon path { stroke: var(--ink); transition: stroke 0.2s ease; }
+
+  .drop-title {
+    font-size: 24px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    margin-bottom: 6px;
+    color: var(--ink);
+  }
+  .drop-title em { font-style: italic; color: var(--accent); font-weight: 400; }
+
+  .drop-sub {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.15em;
+    color: var(--ink-soft);
+  }
+
+  .drop input { display: none; }
+
+  .file-info { display: none; margin-top: 8px; }
+  .drop.has-file .file-info { display: block; }
+  .drop.has-file .drop-title,
+  .drop.has-file .drop-sub,
+  .drop.has-file .drop-icon { display: none; }
+
+  .file-info .name {
+    font-size: 22px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    margin-bottom: 10px;
+    word-break: break-all;
+  }
+  .file-info .stats {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.15em;
+    color: var(--ink-soft);
+    display: flex;
+    gap: 18px;
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+  .file-info .replace {
+    margin-top: 14px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.15em;
+    color: var(--accent);
+  }
+
+  .controls {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    padding: 28px;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 20px;
+    margin-bottom: 28px;
+    box-shadow: 6px 6px 0 var(--line);
+  }
+
+  .field { display: flex; flex-direction: column; gap: 8px; }
+
+  label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.15em;
+    color: var(--ink-soft);
+  }
+
+  select {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    background-color: var(--bg);
+    border: 1px solid var(--line);
+    padding: 12px 32px 12px 14px;
+    color: var(--ink);
+    cursor: pointer;
+    transition: all 0.15s ease;
+    appearance: none;
+    -webkit-appearance: none;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'><path d='M1 1l4 4 4-4' stroke='%231a1a1a' stroke-width='1.5' fill='none'/></svg>");
+    background-repeat: no-repeat;
+    background-position: right 14px center;
+  }
+  select:hover {
+    background-color: var(--ink);
+    color: var(--paper);
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'><path d='M1 1l4 4 4-4' stroke='%23fbf8f1' stroke-width='1.5' fill='none'/></svg>");
+  }
+
+  .actions { display: flex; gap: 12px; margin-bottom: 28px; flex-wrap: wrap; }
+
+  button.primary, button.secondary {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    padding: 16px 28px;
+    border: 1px solid var(--line);
+    cursor: pointer;
+    transition: all 0.15s ease;
+    font-weight: 500;
+  }
+  button.primary { background: var(--ink); color: var(--paper); }
+  button.primary:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); }
+  button.primary:disabled { background: var(--ink-soft); border-color: var(--ink-soft); cursor: not-allowed; opacity: 0.6; }
+
+  button.secondary { background: transparent; color: var(--ink); }
+  button.secondary:hover:not(:disabled) { background: var(--ink); color: var(--paper); }
+  button.secondary:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .status {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: var(--ink-soft);
+    margin-bottom: 14px;
+    min-height: 16px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .status.active { color: var(--accent); }
+  .status.active::before {
+    content: '';
+    width: 6px; height: 6px;
+    background: var(--accent);
+    border-radius: 50%;
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+  .status.error { color: var(--accent); }
+
+  .progress {
+    height: 2px;
+    background: var(--hairline);
+    margin-bottom: 24px;
+    overflow: hidden;
+    display: none;
+  }
+  .progress.show { display: block; }
+  .progress-bar {
+    height: 100%;
+    background: var(--accent);
+    width: 0%;
+    transition: width 0.3s ease;
+  }
+
+  .output-wrap {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    box-shadow: 6px 6px 0 var(--line);
+    overflow: hidden;
+  }
+
+  .output-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--line);
+    background: var(--bg);
+  }
+
+  .output-head .label-text {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.15em;
+    color: var(--ink-soft);
+  }
+
+  .icon-btn {
+    background: transparent;
+    border: 1px solid var(--line);
+    padding: 6px 12px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .icon-btn:hover:not(:disabled) { background: var(--ink); color: var(--paper); }
+  .icon-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  #output {
+    padding: 32px;
+    font-size: 18px;
+    line-height: 1.65;
+    min-height: 220px;
+    white-space: pre-wrap;
+    word-wrap: break-word;
+    color: var(--ink);
+  }
+
+  #output:empty::before {
+    content: 'Transcription will appear here.';
+    color: var(--ink-soft);
+    font-style: italic;
+  }
+
+  footer {
+    margin-top: 40px;
+    padding-top: 20px;
+    border-top: 1px solid var(--hairline);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.15em;
+    color: var(--ink-soft);
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 16px;
+  }
+
+  body.dragging-global::after {
+    content: 'DROP TO TRANSCRIBE';
+    position: fixed;
+    inset: 16px;
+    border: 3px dashed var(--accent);
+    background: rgba(244, 241, 234, 0.92);
+    z-index: 9999;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 24px;
+    letter-spacing: 0.3em;
+    color: var(--accent);
+    pointer-events: none;
+    backdrop-filter: blur(2px);
+  }
+
+  @media (max-width: 720px) {
+    .controls { grid-template-columns: 1fr 1fr; }
+  }
+  @media (max-width: 640px) {
+    .wrap { padding: 40px 20px 60px; }
+    .controls { grid-template-columns: 1fr; padding: 20px; }
+    .drop { padding: 40px 20px; }
+    header { flex-direction: column; align-items: flex-start; }
+    .meta { text-align: left; }
+    #output { padding: 24px; font-size: 16px; }
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Whisper<em>.</em></h1>
+      <div class="meta">
+        <span><span class="dot"></span>BROWSER · NO UPLOAD</span>
+        <span id="device-info">DEVICE — DETECTING</span>
+      </div>
+    </header>
+
+    <label class="drop" id="drop">
+      <svg class="drop-icon" viewBox="0 0 48 48" fill="none">
+        <path d="M24 32V8M24 8L14 18M24 8L34 18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M8 32V36C8 38.2091 9.79086 40 12 40H36C38.2091 40 40 38.2091 40 36V32" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+      <div class="drop-title">Drop audio file <em>here</em></div>
+      <div class="drop-sub">or click to browse · mp3 · wav · m4a · webm · ogg · flac</div>
+      <div class="file-info">
+        <div class="name" id="file-name"></div>
+        <div class="stats" id="file-stats"></div>
+        <div class="replace">↻ Click or drop to replace</div>
+      </div>
+      <input type="file" id="file" accept="audio/*" />
+    </label>
+
+    <div class="controls">
+      <div class="field">
+        <label for="model">01 — Model</label>
+        <select id="model">
+          <option value="onnx-community/whisper-tiny">tiny — fastest (~75 MB)</option>
+          <option value="onnx-community/whisper-base" selected>base — balanced (~145 MB)</option>
+          <option value="onnx-community/whisper-small">small — accurate (~480 MB)</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="lang">02 — Language</label>
+        <select id="lang">
+          <option value="auto" selected>auto-detect</option>
+          <option value="english">english</option>
+          <option value="spanish">spanish</option>
+          <option value="french">french</option>
+          <option value="german">german</option>
+          <option value="italian">italian</option>
+          <option value="portuguese">portuguese</option>
+          <option value="dutch">dutch</option>
+          <option value="japanese">japanese</option>
+          <option value="chinese">chinese</option>
+          <option value="korean">korean</option>
+          <option value="arabic">arabic</option>
+          <option value="hindi">hindi</option>
+          <option value="russian">russian</option>
+          <option value="turkish">turkish</option>
+          <option value="polish">polish</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="task">03 — Task</label>
+        <select id="task">
+          <option value="transcribe" selected>transcribe</option>
+          <option value="translate">translate to english</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="actions">
+      <button class="primary" id="run" disabled>Transcribe →</button>
+      <button class="secondary" id="copy" disabled>Copy</button>
+      <button class="secondary" id="download" disabled>Download .txt</button>
+    </div>
+
+    <div class="status" id="status">Ready. Choose an audio file to begin.</div>
+    <div class="progress" id="progress"><div class="progress-bar" id="progress-bar"></div></div>
+
+    <div class="output-wrap">
+      <div class="output-head">
+        <span class="label-text">— Transcript</span>
+        <button class="icon-btn" id="clear" disabled>Clear</button>
+      </div>
+      <div id="output"></div>
+    </div>
+
+    <footer>
+      <span>OpenAI Whisper · Transformers.js · runs locally in your browser</span>
+      <span>Your audio is never uploaded.</span>
+    </footer>
+  </div>
+
+  <script type="module">
+    import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.2.0';
+
+    env.allowLocalModels = false;
+
+    const $ = (id) => document.getElementById(id);
+    const dropEl     = $('drop');
+    const fileInput  = $('file');
+    const fileName   = $('file-name');
+    const fileStats  = $('file-stats');
+    const modelSel   = $('model');
+    const langSel    = $('lang');
+    const taskSel    = $('task');
+    const runBtn     = $('run');
+    const copyBtn    = $('copy');
+    const dlBtn      = $('download');
+    const clearBtn   = $('clear');
+    const statusEl   = $('status');
+    const progressEl = $('progress');
+    const progressBar= $('progress-bar');
+    const outputEl   = $('output');
+    const deviceInfo = $('device-info');
+
+    let audioFile = null;
+    let transcriber = null;
+    let loadedModel = null;
+    let useWebGPU = false;
+
+    (async () => {
+      if ('gpu' in navigator) {
+        try {
+          const adapter = await navigator.gpu.requestAdapter();
+          useWebGPU = !!adapter;
+        } catch { useWebGPU = false; }
+      }
+      deviceInfo.textContent = useWebGPU ? 'DEVICE — WEBGPU' : 'DEVICE — CPU (WASM)';
+    })();
+
+    const setStatus = (msg, type = '') => {
+      statusEl.textContent = msg;
+      statusEl.className = 'status' + (type ? ' ' + type : '');
+    };
+
+    function acceptFile(f) {
+      if (!f) return;
+      if (!f.type.startsWith('audio/') && !/\.(mp3|wav|m4a|webm|ogg|flac|aac|opus)$/i.test(f.name)) {
+        setStatus('⚠ Not an audio file: ' + f.name, 'error');
+        return;
+      }
+      audioFile = f;
+      fileName.textContent = f.name;
+      const sizeMB = (f.size / 1024 / 1024).toFixed(2);
+      fileStats.innerHTML = `<span>${sizeMB} MB</span><span>${f.type || 'audio'}</span>`;
+      dropEl.classList.add('has-file');
+      runBtn.disabled = false;
+      setStatus('File loaded. Click Transcribe to begin.');
+    }
+
+    fileInput.addEventListener('change', (e) => acceptFile(e.target.files[0]));
+
+    ['dragenter', 'dragover'].forEach(ev => {
+      dropEl.addEventListener(ev, (e) => {
+        e.preventDefault(); e.stopPropagation();
+        dropEl.classList.add('dragover');
+      });
+    });
+    ['dragleave', 'dragend'].forEach(ev => {
+      dropEl.addEventListener(ev, (e) => {
+        e.preventDefault(); e.stopPropagation();
+        dropEl.classList.remove('dragover');
+      });
+    });
+    dropEl.addEventListener('drop', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      dropEl.classList.remove('dragover');
+      const f = e.dataTransfer?.files?.[0];
+      if (f) acceptFile(f);
+    });
+
+    let dragCount = 0;
+    window.addEventListener('dragenter', (e) => {
+      if (e.dataTransfer?.types?.includes('Files')) {
+        dragCount++;
+        document.body.classList.add('dragging-global');
+      }
+    });
+    window.addEventListener('dragleave', () => {
+      dragCount = Math.max(0, dragCount - 1);
+      if (dragCount === 0) document.body.classList.remove('dragging-global');
+    });
+    window.addEventListener('dragover', (e) => e.preventDefault());
+    window.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dragCount = 0;
+      document.body.classList.remove('dragging-global');
+      if (!dropEl.contains(e.target)) {
+        const f = e.dataTransfer?.files?.[0];
+        if (f) acceptFile(f);
+      }
+    });
+
+    // Decode any browser-supported audio → 16 kHz mono Float32Array (what Whisper expects)
+    async function decodeAudio(file) {
+      const arrayBuf = await file.arrayBuffer();
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AudioCtx({ sampleRate: 16000 });
+      const decoded = await ctx.decodeAudioData(arrayBuf);
+      let audio;
+      if (decoded.numberOfChannels === 1) {
+        audio = decoded.getChannelData(0);
+      } else {
+        const left = decoded.getChannelData(0);
+        const right = decoded.getChannelData(1);
+        audio = new Float32Array(left.length);
+        for (let i = 0; i < left.length; i++) audio[i] = (left[i] + right[i]) / 2;
+      }
+      ctx.close();
+      return audio;
+    }
+
+    async function loadModel(modelId) {
+      if (transcriber && loadedModel === modelId) return transcriber;
+      transcriber = null;
+      const options = {
+        progress_callback: (p) => {
+          if (p.status === 'progress' && p.progress != null) {
+            progressEl.classList.add('show');
+            progressBar.style.width = Math.min(100, p.progress).toFixed(1) + '%';
+            const fname = p.file ? p.file.split('/').pop() : 'model';
+            setStatus(`Downloading ${fname} — ${p.progress.toFixed(0)}%`, 'active');
+          } else if (p.status === 'ready') {
+            setStatus('Model ready.', 'active');
+          }
+        }
+      };
+      if (useWebGPU) options.device = 'webgpu';
+      transcriber = await pipeline('automatic-speech-recognition', modelId, options);
+      loadedModel = modelId;
+      return transcriber;
+    }
+
+    runBtn.addEventListener('click', async () => {
+      if (!audioFile) return;
+      runBtn.disabled = true; copyBtn.disabled = true; dlBtn.disabled = true; clearBtn.disabled = true;
+      outputEl.textContent = '';
+      progressEl.classList.add('show');
+      progressBar.style.width = '0%';
+
+      try {
+        setStatus('Loading model…', 'active');
+        const asr = await loadModel(modelSel.value);
+
+        setStatus('Decoding audio…', 'active');
+        const audio = await decodeAudio(audioFile);
+        const durationSec = audio.length / 16000;
+
+        setStatus(`Transcribing ${durationSec.toFixed(0)}s of audio — this can take a while…`, 'active');
+        progressBar.style.width = '60%';
+
+        const opts = {
+          chunk_length_s: 30,
+          stride_length_s: 5,
+          return_timestamps: false,
+          task: taskSel.value,
+        };
+        if (langSel.value !== 'auto') opts.language = langSel.value;
+
+        const result = await asr(audio, opts);
+        const text = ((Array.isArray(result) ? result[0]?.text : result?.text) || '').trim();
+        outputEl.textContent = text || '[no speech detected]';
+
+        progressBar.style.width = '100%';
+        const wordCount = text ? text.split(/\s+/).filter(Boolean).length : 0;
+        setStatus(`Done. ${wordCount} words transcribed.`);
+        copyBtn.disabled = false;
+        dlBtn.disabled = false;
+        clearBtn.disabled = false;
+      } catch (err) {
+        console.error(err);
+        const msg = err?.message || String(err);
+        setStatus('Error — ' + msg, 'error');
+        outputEl.textContent = '⚠ ' + msg + '\n\nTry a smaller model, a shorter clip, or refresh the page.';
+      } finally {
+        runBtn.disabled = false;
+        setTimeout(() => progressEl.classList.remove('show'), 1200);
+      }
+    });
+
+    copyBtn.addEventListener('click', async () => {
+      const text = outputEl.textContent;
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+        const orig = copyBtn.textContent;
+        copyBtn.textContent = 'Copied ✓';
+        setTimeout(() => copyBtn.textContent = orig, 1400);
+      } catch {
+        setStatus('Could not copy to clipboard.', 'error');
+      }
+    });
+
+    dlBtn.addEventListener('click', () => {
+      const text = outputEl.textContent;
+      if (!text) return;
+      const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      const base = (audioFile?.name || 'transcript').replace(/\.[^.]+$/, '');
+      a.download = base + '.txt';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    });
+
+    clearBtn.addEventListener('click', () => {
+      outputEl.textContent = '';
+      copyBtn.disabled = true; dlBtn.disabled = true; clearBtn.disabled = true;
+      setStatus('Cleared.');
+    });
+  </script>
+</body>
+</html>
